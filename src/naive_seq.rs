@@ -20,6 +20,11 @@ pub struct NaiveSeq {
 }
 
 impl NaiveSeq {
+    /// Debug view: (id, prepare state, effect-deleted) for every item, in order.
+    pub fn items(&self) -> Vec<(LV, u32, bool)> {
+        self.items.iter().map(|it| (it.id, it.state, it.del)).collect()
+    }
+
     fn idx_of(&self, id: LV) -> usize {
         self.items.iter().position(|it| it.id == id).expect("unknown item id")
     }
