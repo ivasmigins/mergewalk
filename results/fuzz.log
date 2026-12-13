@@ -1,1 +1,1 @@
-./target/fuzz/mergewalk fuzz --cases 1000000 --threads 16 --seed 0  8172.11s user 37.33s system 1003% cpu 13:38.15 total
+./target/fuzz/mergewalk fuzz --cases 1000000 --threads 16 --seed 1000000 >   6417.03s user 7.36s system 1588% cpu 6:44.53 total
