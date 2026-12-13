@@ -52,16 +52,19 @@ impl std::fmt::Display for Rope {
     }
 }
 
+impl From<&str> for Rope {
+    fn from(s: &str) -> Self {
+        let mut r = Rope::new();
+        r.insert(0, s);
+        r
+    }
+}
+
 impl Rope {
     pub fn new() -> Self {
         Rope { chunks: vec![Chunk::default()], len: 0, cache: (0, 0) }
     }
 
-    pub fn from_str(s: &str) -> Self {
-        let mut r = Rope::new();
-        r.insert(0, s);
-        r
-    }
 
     pub fn len_chars(&self) -> usize {
         self.len

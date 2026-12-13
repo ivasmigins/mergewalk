@@ -173,6 +173,7 @@ impl OpLog {
 
     /// Append a pre-built run of events (used by decoding and sync). The run
     /// must be new to this oplog. `op.fwd` / `op.len` are taken as given.
+    #[allow(clippy::too_many_arguments)]
     pub fn push_raw(&mut self, agent: u32, parents: &[LV], kind: OpKind, pos: usize, fwd: bool, len: usize, content: &str) -> Range<LV> {
         let r = self.push_events(agent, parents, len);
         match (kind, fwd) {

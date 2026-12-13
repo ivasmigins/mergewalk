@@ -79,10 +79,8 @@ impl NaiveSeq {
                         break;
                     }
                     scanning = false;
-                } else if oright < right {
-                    scanning = true;
                 } else {
-                    scanning = false;
+                    scanning = oright < right;
                 }
             }
             i += 1;

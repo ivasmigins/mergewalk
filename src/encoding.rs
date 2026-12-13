@@ -294,7 +294,7 @@ pub fn decode(bytes: &[u8]) -> Result<(OpLog, Option<String>), String> {
 pub fn load(bytes: &[u8]) -> Result<(OpLog, Branch), String> {
     let (oplog, text) = decode(bytes)?;
     let branch = match text {
-        Some(t) => Branch { text: Rope::from_str(&t), version: oplog.frontier.clone() },
+        Some(t) => Branch { text: Rope::from(t.as_str()), version: oplog.frontier.clone() },
         None => Branch::checkout(&oplog),
     };
     Ok((oplog, branch))

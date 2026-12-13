@@ -52,7 +52,7 @@ fn cmd_fuzz(args: &[String]) {
                         break;
                     }
                     let seed = seed0 + i;
-                    let cfg = FuzzConfig { replicas: 3 + (seed % 3) as usize, steps, oracle_prob: oracle, naive_incremental: seed % 4 == 0 };
+                    let cfg = FuzzConfig { replicas: 3 + (seed % 3) as usize, steps, oracle_prob: oracle, naive_incremental: seed.is_multiple_of(4) };
                     match fuzz_case(seed, cfg) {
                         Ok(r) => {
                             let mut t = totals.lock().unwrap();

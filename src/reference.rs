@@ -113,10 +113,8 @@ fn integrate(oplog: &OpLog, items: &[Item], item: &Item, left_idx: Option<usize>
                     break;
                 }
                 scanning = false;
-            } else if oright < right {
-                scanning = true;
             } else {
-                scanning = false;
+                scanning = oright < right;
             }
         }
         i += 1;

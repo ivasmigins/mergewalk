@@ -273,7 +273,7 @@ impl Graph {
             let e = self.entry(lv);
             if let Some(&(k2, _)) = heap.peek()
                 && k2 >= 1
-                && k2 - 1 >= e.start
+                && k2 > e.start
             {
                 visited.push((k2..lv + 1, flag));
                 heap.push((k2, flag));
@@ -392,6 +392,7 @@ impl AgentAssignment {
 }
 
 #[cfg(test)]
+#[allow(clippy::single_range_in_vec_init)]
 mod tests {
     use super::*;
 
