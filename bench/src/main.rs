@@ -144,6 +144,7 @@ fn prepare(trace: &str, imp: &str, out: &Path) -> Value {
     let bytes = build(imp, &t);
     let build_ms = start.elapsed().as_secs_f64() * 1e3;
     std::fs::write(out, &bytes).unwrap();
+    std::fs::write(expected_path(out), &t.end_content).unwrap();
     let mut v = json!({"trace": trace, "impl": imp, "file_bytes": bytes.len(), "build_ms": build_ms,
         "events": t.num_events(), "txns": t.txns.len(), "concurrent": t.concurrent, "agents": t.num_agents,
         "end_chars": t.end_content.chars().count()});
@@ -169,10 +170,33 @@ fn prepare(trace: &str, imp: &str, out: &Path) -> Value {
     v
 }
 
-fn measure(trace: &str, imp: &str, bin: &Path) -> Value {
-    let t = load_trace(trace);
+fn expected_path(bin: &Path) -> PathBuf {
+    bin.with_extension("expected.txt")
+}
+
+/// Peak RSS of a fresh process that reads the file and loads it once (document
+/// kept alive). Nothing else is allocated, so this is the cleanest RSS number.
+fn rss_only(imp: &str, bin: &Path) -> Value {
     let bytes = std::fs::read(bin).unwrap();
-    let expect = &t.end_content;
+    let base = max_rss();
+    let len = match imp {
+        "egwalker" => {
+            let d = adapters::egwalker::load(&bytes);
+            let r = max_rss();
+            black_box(&d);
+            return json!({"load_max_rss_bytes": r, "baseline_rss_bytes": base});
+        }
+        "diamond-types" => black_box(adapters::dt::load(&bytes)).1.len(),
+        "automerge" => black_box(adapters::am::load(&bytes)).1.len(),
+        "yrs" => black_box(adapters::y::load(&bytes)).1.len(),
+        _ => panic!(),
+    };
+    json!({"load_max_rss_bytes": max_rss(), "baseline_rss_bytes": base, "len": len})
+}
+
+fn measure(trace: &str, imp: &str, bin: &Path) -> Value {
+    let bytes = std::fs::read(bin).unwrap();
+    let expect = &std::fs::read_to_string(expected_path(bin)).unwrap();
     let mut v = json!({"trace": trace, "impl": imp});
 
     // Correctness check (also warms up).
@@ -289,6 +313,7 @@ fn main() {
     match a.get(1).copied() {
         Some("prepare") => println!("{}", prepare(a[2], a[3], Path::new(a[4]))),
         Some("measure") => println!("{}", measure(a[2], a[3], Path::new(a[4]))),
+        Some("rss") => println!("{}", rss_only(a[2], Path::new(a[3]))),
         Some("gen-synth") => {
             for &(n, ..) in SYNTH {
                 let t = Instant::now();
@@ -322,6 +347,9 @@ fn main() {
                     eprintln!("== {tr} / {imp}");
                     let p = run_child(&["prepare", tr, imp, bin_s]);
                     let mut m = run_child(&["measure", tr, imp, bin_s]);
+                    let r = run_child(&["rss", imp, bin_s]);
+                    m["load_max_rss_bytes"] = r["load_max_rss_bytes"].clone();
+                    m["baseline_rss_bytes"] = r["baseline_rss_bytes"].clone();
                     if let (Some(mo), Some(po)) = (m.as_object_mut(), p.as_object()) {
                         for (k, v) in po {
                             mo.entry(k.clone()).or_insert(v.clone());
