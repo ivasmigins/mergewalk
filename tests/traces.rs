@@ -27,7 +27,7 @@ fn traces_replay_to_recorded_text() {
             assert_eq!(reference::linear_replay(&oplog), t.end_content, "{name} linear");
         }
         for fast_path in [true, false] {
-            let (b, stats) = Branch::checkout_with::<mergewalk::btree_seq::BTreeSeq>(&oplog, WalkOpts { fast_path });
+            let (b, stats) = Branch::checkout_with::<mergewalk::btree_seq::BTreeSeq>(&oplog, WalkOpts { fast_path, ..Default::default() });
             assert_eq!(b.text.to_string(), t.end_content, "{name} fast_path={fast_path}");
             eprintln!("{name}: fast_path={fast_path} {stats:?}");
         }

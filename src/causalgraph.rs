@@ -35,6 +35,10 @@ pub enum Flag {
     Shared,
 }
 
+thread_local! {
+    static DIFF_HEAP: std::cell::RefCell<BinaryHeap<(LV, Flag)>> = const { std::cell::RefCell::new(BinaryHeap::new()) };
+}
+
 fn merge_flag(a: Flag, b: Flag) -> Flag {
     if a == b { a } else { Flag::Shared }
 }
@@ -90,12 +94,19 @@ impl Graph {
     /// Events in the history of `a` but not `b`, and vice versa. Both results
     /// are sorted, non-overlapping ascending LV ranges.
     pub fn diff(&self, a: &[LV], b: &[LV]) -> (Vec<Range<LV>>, Vec<Range<LV>>) {
-        let mut only_a: Vec<Range<LV>> = Vec::new();
-        let mut only_b: Vec<Range<LV>> = Vec::new();
+        let (mut only_a, mut only_b) = (Vec::new(), Vec::new());
+        self.diff_into(a, b, &mut only_a, &mut only_b);
+        (only_a, only_b)
+    }
+
+    /// Allocation-free version of [`Graph::diff`]: clears and fills the given vectors.
+    pub fn diff_into(&self, a: &[LV], b: &[LV], only_a: &mut Vec<Range<LV>>, only_b: &mut Vec<Range<LV>>) {
+        only_a.clear();
+        only_b.clear();
         if a == b {
-            return (only_a, only_b);
+            return;
         }
-        // Fast path: b is a direct descendant chain of a single-element a (very common).
+        // Fast path: both single and on one chain (very common).
         if a.len() == 1 && b.len() == 1 {
             let (x, y) = (a[0], b[0]);
             let e = self.entry(x.max(y));
@@ -105,11 +116,19 @@ impl Graph {
                 } else {
                     only_a.push(y + 1..x + 1);
                 }
-                return (only_a, only_b);
+                return;
             }
         }
+        DIFF_HEAP.with(|h| {
+            let mut heap = h.borrow_mut();
+            heap.clear();
+            self.diff_slow(&mut heap, a, b, only_a, only_b);
+        });
+        only_a.reverse();
+        only_b.reverse();
+    }
 
-        let mut heap: BinaryHeap<(LV, Flag)> = BinaryHeap::new();
+    fn diff_slow(&self, heap: &mut BinaryHeap<(LV, Flag)>, a: &[LV], b: &[LV], only_a: &mut Vec<Range<LV>>, only_b: &mut Vec<Range<LV>>) {
         let mut num_shared = 0usize;
         for &v in a {
             heap.push((v, Flag::OnlyA));
@@ -122,8 +141,8 @@ impl Graph {
                 return;
             }
             let out = match f {
-                Flag::OnlyA => &mut only_a,
-                Flag::OnlyB => &mut only_b,
+                Flag::OnlyA => &mut *only_a,
+                Flag::OnlyB => &mut *only_b,
                 Flag::Shared => return,
             };
             // Ranges are produced in descending order; coalesce.
@@ -174,9 +193,6 @@ impl Graph {
                 }
             }
         }
-        only_a.reverse();
-        only_b.reverse();
-        (only_a, only_b)
     }
 
     /// Is `lv` in the history of (or equal to a member of) `frontier`?

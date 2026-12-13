@@ -99,11 +99,80 @@ impl DelTargets {
 pub struct WalkOpts {
     /// Use the critical-version optimisation (clear state, apply directly).
     pub fast_path: bool,
+    /// Walk in a branch-following (DFS) topological order instead of LV order,
+    /// so the prepare version rarely has to jump between branches.
+    pub branch_order: bool,
 }
 
 impl Default for WalkOpts {
     fn default() -> Self {
-        WalkOpts { fast_path: true }
+        WalkOpts { fast_path: true, branch_order: true }
+    }
+}
+
+/// Reorder `steps` (sorted by LV, all from one phase) into a depth-first
+/// topological order: after a step, continue with its chain successor if
+/// possible, and only backtrack to another branch when blocked. Switching
+/// branches costs a retreat + advance of everything since the fork, so this
+/// keeps the walk from ping-ponging between interleaved concurrent branches.
+fn order_steps(graph: &crate::causalgraph::Graph, steps: &mut [Step]) {
+    let n = steps.len();
+    if n <= 1 {
+        return;
+    }
+    let find = |lv: LV| -> Option<usize> {
+        let i = steps.partition_point(|s| s.lv.end <= lv);
+        (i < n && steps[i].lv.start <= lv).then_some(i)
+    };
+    // Pure chain (e.g. a sequential trace): LV order is already ideal.
+    if steps.windows(2).all(|w| {
+        let e = graph.entry(w[1].lv.start);
+        w[0].lv.end == w[1].lv.start && (e.start < w[1].lv.start || e.parents.as_slice() == [w[1].lv.start - 1])
+    }) {
+        return;
+    }
+    let mut indeg = vec![0u32; n];
+    let mut edges: Vec<(usize, usize)> = Vec::new();
+    for (i, s) in steps.iter().enumerate() {
+        if i > 0 && s.lv.start == steps[i - 1].lv.end && graph.entry(s.lv.start).start < s.lv.start {
+            // Chain continuation inside one graph entry (split only by op runs).
+            edges.push((i - 1, i));
+            indeg[i] += 1;
+            continue;
+        }
+        let mut preds: smallvec::SmallVec<[usize; 2]> = graph.parents_of(s.lv.start).iter().filter_map(|&p| find(p)).collect();
+        preds.sort_unstable();
+        preds.dedup();
+        for p in preds {
+            edges.push((p, i));
+            indeg[i] += 1;
+        }
+    }
+    // Children pushed in this order; the last pushed is visited first, so the
+    // chain successor (child starting right where the parent ends) goes last.
+    edges.sort_unstable_by_key(|&(p, c)| (p, steps[c].lv.start == steps[p].lv.end, std::cmp::Reverse(c)));
+    let mut start = vec![0usize; n + 1];
+    for &(p, _) in &edges {
+        start[p + 1] += 1;
+    }
+    for i in 0..n {
+        start[i + 1] += start[i];
+    }
+    let mut stack: Vec<usize> = (0..n).rev().filter(|&i| indeg[i] == 0).collect();
+    let mut order: Vec<usize> = Vec::with_capacity(n);
+    while let Some(s) = stack.pop() {
+        order.push(s);
+        for &(_, c) in &edges[start[s]..start[s + 1]] {
+            indeg[c] -= 1;
+            if indeg[c] == 0 {
+                stack.push(c);
+            }
+        }
+    }
+    debug_assert_eq!(order.len(), n);
+    let old: Vec<Step> = steps.to_vec();
+    for (k, &i) in order.iter().enumerate() {
+        steps[k] = old[i].clone();
     }
 }
 
@@ -121,6 +190,7 @@ pub struct WalkStats {
     pub peak_state_bytes: usize,
 }
 
+#[derive(Clone)]
 struct Step {
     lv: Range<LV>,
     /// walk index of the first event
@@ -136,7 +206,12 @@ pub fn merge<S: Seq>(oplog: &OpLog, text: &mut Rope, version: &mut Frontier, tar
     if graph.dominates(version, target) {
         return stats;
     }
-    let (base, visited) = graph.find_conflicting(version, target);
+    let (base, visited) = if version.is_empty() && target == oplog.frontier.as_slice() {
+        // Full checkout: everything is new; no need to search for the conflict zone.
+        (Frontier::new(), vec![(0..graph.len(), Flag::OnlyB)])
+    } else {
+        graph.find_conflicting(version, target)
+    };
 
     // Phase 1: events already reflected in `text` (processed into the CRDT only).
     // Phase 2: new events (their transformed effects are applied to `text`).
@@ -150,27 +225,40 @@ pub fn merge<S: Seq>(oplog: &OpLog, text: &mut Rope, version: &mut Frontier, tar
 
     // Build steps: maximal chains within one graph entry and one op run.
     let mut steps: Vec<Step> = Vec::new();
-    let mut index: Vec<(Range<LV>, usize)> = Vec::new(); // lv range -> walk index
-    let mut w = 0usize;
     let mut p1_dels = 0usize;
     for (new, ranges) in [(false, &p1), (true, &p2)] {
+        let first = steps.len();
+        let (mut ei, mut oi) = (0usize, 0usize);
         for r in ranges.iter() {
-            index.push((r.clone(), w));
             let mut cur = r.start;
             while cur < r.end {
-                let e = graph.entry(cur);
-                let oi = oplog.op_idx(cur);
-                let end = r.end.min(e.end).min(oplog.ops[oi].end());
+                // Cursors only move forward within a phase; re-seek when they fall behind.
+                if ei >= graph.entries.len() || graph.entries[ei].end <= cur || graph.entries[ei].start > cur {
+                    ei = graph.entry_idx(cur);
+                }
+                if oi >= oplog.ops.len() || oplog.ops[oi].end() <= cur || oplog.ops[oi].lv > cur {
+                    oi = oplog.op_idx(cur);
+                }
+                let end = r.end.min(graph.entries[ei].end).min(oplog.ops[oi].end());
                 if !new && oplog.ops[oi].kind == OpKind::Del {
                     p1_dels += end - cur;
                 }
-                steps.push(Step { lv: cur..end, w, new, op_idx: oi });
-                w += end - cur;
+                steps.push(Step { lv: cur..end, w: 0, new, op_idx: oi });
                 cur = end;
             }
         }
+        if opts.branch_order {
+            order_steps(graph, &mut steps[first..]);
+        }
     }
-    index.sort_by_key(|(r, _)| r.start);
+    let mut index: Vec<(Range<LV>, usize)> = Vec::with_capacity(steps.len()); // lv range -> walk index
+    let mut w = 0usize;
+    for st in steps.iter_mut() {
+        st.w = w;
+        index.push((st.lv.clone(), w));
+        w += st.lv.len();
+    }
+    index.sort_unstable_by_key(|(r, _)| r.start);
     let walk_idx = |lv: LV| -> isize {
         let i = index.partition_point(|(r, _)| r.end <= lv);
         match index.get(i) {
@@ -206,6 +294,7 @@ pub fn merge<S: Seq>(oplog: &OpLog, text: &mut Rope, version: &mut Frontier, tar
     let mut prep: Frontier = base.clone();
     let mut prev_lv: Option<LV> = None;
     let mut pieces: Vec<DelPiece> = Vec::new();
+    let (mut ret, mut adv): (Vec<Range<LV>>, Vec<Range<LV>>) = (Vec::new(), Vec::new());
 
     for s in 0..n {
         let st = &steps[s];
@@ -258,7 +347,7 @@ pub fn merge<S: Seq>(oplog: &OpLog, text: &mut Rope, version: &mut Frontier, tar
                 }
                 let seq = state.as_mut().unwrap();
                 let parents = if a == 0 { graph.parents_of(lvs.start) } else { smallvec::smallvec![lvs.start - 1] };
-                let (ret, adv) = graph.diff(&prep, &parents);
+                graph.diff_into(&prep, &parents, &mut ret, &mut adv);
                 for (ranges, delta) in [(&ret, -1i32), (&adv, 1i32)] {
                     for r in ranges.iter() {
                         for o in oplog.ops_in(r.clone()) {

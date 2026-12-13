@@ -71,6 +71,8 @@ pub struct OpLog {
     pub content: String,
     /// Current version (all events).
     pub frontier: Frontier,
+    /// Set once any non-ASCII content is inserted (ASCII allows O(1) slicing).
+    pub non_ascii: bool,
 }
 
 /// Byte offset of the `n`-th char of `s`.
@@ -103,6 +105,9 @@ impl OpLog {
         let c0 = self.content.len() as u32;
         self.content.push_str(content);
         let c1 = self.content.len() as u32;
+        if !content.is_ascii() {
+            self.non_ascii = true;
+        }
         if let Some(last) = self.ops.last_mut()
             && last.end() == lv
             && last.kind == kind
@@ -194,7 +199,10 @@ impl OpLog {
         let end = range.end.min(o.end());
         let off = start - o.lv;
         let len = end - start;
-        let content = if o.kind == OpKind::Ins {
+        let content = if o.kind == OpKind::Ins && !self.non_ascii {
+            let b0 = o.content.0 as usize + off;
+            &self.content[b0..b0 + len]
+        } else if o.kind == OpKind::Ins {
             let full = &self.content[o.content.0 as usize..o.content.1 as usize];
             let b0 = char_to_byte(full, off);
             let rest = &full[b0..];

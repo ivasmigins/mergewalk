@@ -68,11 +68,11 @@ fn merge_branch(r: &mut Replica, naive: bool) {
 }
 
 fn check_fresh<S: Seq>(oplog: &OpLog, expected: &str, what: &str) -> Result<(), String> {
-    for fast_path in [true, false] {
-        let (b, _) = Branch::checkout_with::<S>(oplog, WalkOpts { fast_path });
+    for (fast_path, branch_order) in [(true, true), (false, true), (true, false), (false, false)] {
+        let (b, _) = Branch::checkout_with::<S>(oplog, WalkOpts { fast_path, branch_order });
         let got = b.text.to_string();
         if got != expected {
-            return Err(format!("{what} (fast_path={fast_path}): fresh replay {got:?} != {expected:?}"));
+            return Err(format!("{what} (fast_path={fast_path}, branch_order={branch_order}): fresh replay {got:?} != {expected:?}"));
         }
     }
     Ok(())

@@ -212,7 +212,7 @@ fn measure(trace: &str, imp: &str, bin: &Path) -> Value {
         v["cached_load_steady_bytes"] = json!(l);
         let (m, _, _) = time_it(5, || mergewalk::Branch::checkout(&oplog));
         v["replay_ms"] = json!(m);
-        let (m, _, _) = time_it(3, || mergewalk::Branch::checkout_with::<BTreeSeq>(&oplog, WalkOpts { fast_path: false }));
+        let (m, _, _) = time_it(3, || mergewalk::Branch::checkout_with::<BTreeSeq>(&oplog, WalkOpts { fast_path: false, ..Default::default() }));
         v["replay_nofast_ms"] = json!(m);
         let (_, stats) = mergewalk::Branch::checkout_with::<BTreeSeq>(&oplog, WalkOpts::default());
         v["walk_fast_events"] = json!(stats.fast);
@@ -221,7 +221,7 @@ fn measure(trace: &str, imp: &str, bin: &Path) -> Value {
         v["walk_peak_state_bytes"] = json!(stats.peak_state_bytes);
         let ((), p, _) = track(|| drop(black_box(mergewalk::Branch::checkout(&oplog))));
         v["replay_peak_bytes"] = json!(p);
-        let ((), p, _) = track(|| drop(black_box(mergewalk::Branch::checkout_with::<BTreeSeq>(&oplog, WalkOpts { fast_path: false }))));
+        let ((), p, _) = track(|| drop(black_box(mergewalk::Branch::checkout_with::<BTreeSeq>(&oplog, WalkOpts { fast_path: false, ..Default::default() }))));
         v["replay_nofast_peak_bytes"] = json!(p);
     }
     if imp == "diamond-types" {
