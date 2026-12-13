@@ -111,7 +111,13 @@ fn sync(rng: &mut Rng, reps: &mut [Replica], src: usize, dst: usize, naive: bool
     Ok(())
 }
 
+/// Run one fuzz case; returns the statistics.
 pub fn fuzz_case(seed: u64, cfg: FuzzConfig) -> Result<FuzzReport, String> {
+    simulate(seed, cfg).map(|(r, _)| r)
+}
+
+/// Run one fuzz case and also return the final (fully synced) replicas.
+pub fn simulate(seed: u64, cfg: FuzzConfig) -> Result<(FuzzReport, Vec<Replica>), String> {
     let mut rng = Rng::new(seed);
     let mut report = FuzzReport::default();
     let mut reps: Vec<Replica> = (0..cfg.replicas)
@@ -183,5 +189,5 @@ pub fn fuzz_case(seed: u64, cfg: FuzzConfig) -> Result<FuzzReport, String> {
     }
     // Count events that have a concurrent sibling (rough measure of concurrency).
     report.concurrent_events = reps[0].oplog.graph.entries.iter().filter(|e| e.parents.len() != 1).count();
-    Ok(report)
+    Ok((report, reps))
 }
