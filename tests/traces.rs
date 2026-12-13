@@ -43,3 +43,19 @@ fn concurrent_traces_naive_seq() {
         assert_eq!(b.text.to_string(), t.end_content, "{name}");
     }
 }
+
+#[test]
+fn traces_file_format_roundtrip() {
+    for name in TRACES {
+        let Some(t) = load(name) else { continue };
+        let oplog = t.to_oplog();
+        for (text, compress) in [(None, false), (Some(t.end_content.as_str()), false), (Some(t.end_content.as_str()), true)] {
+            let bytes = mergewalk::encoding::encode(&oplog, text, compress);
+            let (o2, t2) = mergewalk::encoding::decode(&bytes).unwrap();
+            assert_eq!(o2, oplog, "{name}");
+            assert_eq!(t2.as_deref(), text);
+            let (_, b) = mergewalk::encoding::load(&bytes).unwrap();
+            assert_eq!(b.text.to_string(), t.end_content, "{name}");
+        }
+    }
+}
