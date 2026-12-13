@@ -1,0 +1,26 @@
+[package]
+name = "mergewalk"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Ivan Arcos"]
+description = "Eg-walker (Gentle & Kleppmann, EuroSys 2025) collaborative text CRDT, from scratch"
+
+[dependencies]
+smallvec = { version = "1.13", features = ["union", "const_generics"] }
+serde_json = "1"
+flate2 = "1"
+
+[dev-dependencies]
+proptest = "1"
+
+[workspace]
+members = [".", "bench"]
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+debug = 1
+
+[profile.test]
+opt-level = 2
