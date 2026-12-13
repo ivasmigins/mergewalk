@@ -52,7 +52,12 @@ fn cmd_fuzz(args: &[String]) {
                         break;
                     }
                     let seed = seed0 + i;
-                    let cfg = FuzzConfig { replicas: 3 + (seed % 3) as usize, steps, oracle_prob: oracle, naive_incremental: seed.is_multiple_of(4) };
+                    let cfg = FuzzConfig {
+                        replicas: 3 + (seed % 3) as usize,
+                        steps,
+                        oracle_prob: oracle,
+                        naive_incremental: seed.is_multiple_of(4),
+                    };
                     match fuzz_case(seed, cfg) {
                         Ok(r) => {
                             let mut t = totals.lock().unwrap();
@@ -188,13 +193,21 @@ fn cmd_cluster(args: &[String]) {
         .collect();
     let epoch = unix_ms() + 500;
     let exe = std::env::current_exe().unwrap();
-    let pass: Vec<&str> = ["--rate", "--sync-ms", "--drop", "--delay", "--seed"].into_iter().filter(|f| flag(args, f).is_some()).collect();
+    let pass: Vec<&str> = ["--rate", "--sync-ms", "--drop", "--delay", "--seed"]
+        .into_iter()
+        .filter(|f| flag(args, f).is_some())
+        .collect();
     let mut children: Vec<Child> = (0..n)
         .map(|i| {
             let peers: Vec<String> = (0..n).filter(|&j| j != i).map(|j| format!("{j}:{}", ports[j])).collect();
             let mut c = Command::new(&exe);
             c.arg("node").arg("--id").arg(i.to_string()).arg("--port").arg(ports[i].to_string());
-            c.arg("--peers").arg(peers.join(",")).arg("--epoch").arg(epoch.to_string()).arg("--edit-ms").arg(edit_ms.to_string());
+            c.arg("--peers")
+                .arg(peers.join(","))
+                .arg("--epoch")
+                .arg(epoch.to_string())
+                .arg("--edit-ms")
+                .arg(edit_ms.to_string());
             for f in &pass {
                 c.arg(f).arg(flag(args, f).unwrap());
             }

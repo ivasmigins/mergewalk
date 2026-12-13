@@ -6,7 +6,12 @@ use mergewalk::fuzz::{FuzzConfig, fuzz_case};
 fn fuzz_small() {
     let mut merges = 0;
     for seed in 0..300 {
-        let cfg = FuzzConfig { replicas: 3 + (seed as usize % 3), steps: 40, oracle_prob: 0.2, naive_incremental: seed % 2 == 0 };
+        let cfg = FuzzConfig {
+            replicas: 3 + (seed as usize % 3),
+            steps: 40,
+            oracle_prob: 0.2,
+            naive_incremental: seed % 2 == 0,
+        };
         let r = fuzz_case(seed, cfg).unwrap_or_else(|e| panic!("{e}"));
         merges += r.merges;
     }

@@ -44,7 +44,8 @@ impl TraceData {
             std::io::BufReader::new(f).read_to_string(&mut s).map_err(|e| e.to_string())?;
         }
         let v: Value = serde_json::from_str(&s).map_err(|e| e.to_string())?;
-        let name = path.file_name().unwrap().to_string_lossy().trim_end_matches(".gz").trim_end_matches(".json").to_string();
+        let name =
+            path.file_name().unwrap().to_string_lossy().trim_end_matches(".gz").trim_end_matches(".json").to_string();
         let concurrent = v.get("kind").and_then(|k| k.as_str()) == Some("concurrent");
         let end_content = v["endContent"].as_str().ok_or("no endContent")?.to_string();
         let mut txns = Vec::new();

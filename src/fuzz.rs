@@ -4,13 +4,13 @@
 //! a fresh replay with each `Seq` implementation, and the reference CRDT.
 
 use crate::branch::Branch;
+use crate::btree_seq::BTreeSeq;
 use crate::naive_seq::NaiveSeq;
 use crate::oplog::OpLog;
 use crate::reference::reference_replay;
 use crate::remote::RemoteRun;
 use crate::rng::Rng;
 use crate::walker::{Seq, WalkOpts};
-use crate::btree_seq::BTreeSeq;
 
 pub struct Replica {
     pub oplog: OpLog,
@@ -72,7 +72,9 @@ fn check_fresh<S: Seq>(oplog: &OpLog, expected: &str, what: &str) -> Result<(), 
         let (b, _) = Branch::checkout_with::<S>(oplog, WalkOpts { fast_path, branch_order });
         let got = b.text.to_string();
         if got != expected {
-            return Err(format!("{what} (fast_path={fast_path}, branch_order={branch_order}): fresh replay {got:?} != {expected:?}"));
+            return Err(format!(
+                "{what} (fast_path={fast_path}, branch_order={branch_order}): fresh replay {got:?} != {expected:?}"
+            ));
         }
     }
     Ok(())
@@ -80,7 +82,15 @@ fn check_fresh<S: Seq>(oplog: &OpLog, expected: &str, what: &str) -> Result<(), 
 
 /// Send events `src` has and `dst` lacks, in a random topological order, merging
 /// into `dst`'s branch possibly several times along the way.
-fn sync(rng: &mut Rng, reps: &mut [Replica], src: usize, dst: usize, naive: bool, partial: bool, report: &mut FuzzReport) -> Result<(), String> {
+fn sync(
+    rng: &mut Rng,
+    reps: &mut [Replica],
+    src: usize,
+    dst: usize,
+    naive: bool,
+    partial: bool,
+    report: &mut FuzzReport,
+) -> Result<(), String> {
     let missing = reps[src].oplog.missing_from(&reps[dst].oplog.version_vector());
     let mut runs: Vec<RemoteRun> = reps[src].oplog.export_runs(&missing);
     let d = &mut reps[dst];
@@ -146,7 +156,10 @@ pub fn simulate(seed: u64, cfg: FuzzConfig) -> Result<(FuzzReport, Vec<Replica>)
             let expect = d.branch.text.to_string();
             let (fresh, _) = Branch::checkout_with::<BTreeSeq>(&d.oplog, WalkOpts::default());
             if fresh.text.to_string() != expect {
-                return Err(format!("seed {seed}: incremental merge {expect:?} != fresh replay {:?}", fresh.text.to_string()));
+                return Err(format!(
+                    "seed {seed}: incremental merge {expect:?} != fresh replay {:?}",
+                    fresh.text.to_string()
+                ));
             }
             if rng.chance(cfg.oracle_prob) {
                 let r = reference_replay(&d.oplog);

@@ -41,7 +41,8 @@ pub fn reference_replay(oplog: &OpLog) -> String {
                 deleted_in[del_target[d]] = true;
             }
         }
-        let visible: Vec<usize> = (0..items.len()).filter(|&i| exists(items[i].id) && !deleted_in[items[i].id]).collect();
+        let visible: Vec<usize> =
+            (0..items.len()).filter(|&i| exists(items[i].id) && !deleted_in[items[i].id]).collect();
 
         let op = oplog.ops_in(lv..lv + 1).next().unwrap();
         match op.kind {
@@ -82,7 +83,14 @@ fn ancestors(oplog: &OpLog, frontier: &[LV], n: usize) -> Vec<bool> {
     seen
 }
 
-fn integrate(oplog: &OpLog, items: &[Item], item: &Item, left_idx: Option<usize>, right_idx: Option<usize>, start: usize) -> usize {
+fn integrate(
+    oplog: &OpLog,
+    items: &[Item],
+    item: &Item,
+    left_idx: Option<usize>,
+    right_idx: Option<usize>,
+    start: usize,
+) -> usize {
     let pos_of = |id: Option<LV>, none: isize| -> isize {
         match id {
             None => none,

@@ -128,7 +128,14 @@ impl Graph {
         only_b.reverse();
     }
 
-    fn diff_slow(&self, heap: &mut BinaryHeap<(LV, Flag)>, a: &[LV], b: &[LV], only_a: &mut Vec<Range<LV>>, only_b: &mut Vec<Range<LV>>) {
+    fn diff_slow(
+        &self,
+        heap: &mut BinaryHeap<(LV, Flag)>,
+        a: &[LV],
+        b: &[LV],
+        only_a: &mut Vec<Range<LV>>,
+        only_b: &mut Vec<Range<LV>>,
+    ) {
         let mut num_shared = 0usize;
         for &v in a {
             heap.push((v, Flag::OnlyA));
@@ -431,5 +438,88 @@ mod tests {
         assert!(base.is_empty());
         let total: usize = visited.iter().map(|(r, _)| r.len()).sum();
         assert_eq!(total, 4);
+    }
+
+    /// Brute-force ancestor set of a frontier (inclusive).
+    fn ancestors(g: &Graph, f: &[LV]) -> std::collections::BTreeSet<LV> {
+        let mut out = std::collections::BTreeSet::new();
+        let mut stack: Vec<LV> = f.to_vec();
+        while let Some(v) = stack.pop() {
+            if out.insert(v) {
+                stack.extend(g.parents_of(v));
+            }
+        }
+        out
+    }
+
+    fn expand(r: &[Range<LV>]) -> std::collections::BTreeSet<LV> {
+        r.iter().flat_map(|r| r.clone()).collect()
+    }
+
+    /// Random DAG: each new run picks 0-2 random existing parents (as a frontier).
+    fn random_graph(seed: u64, runs: usize) -> Graph {
+        let mut rng = crate::rng::Rng::new(seed);
+        let mut g = Graph::default();
+        let mut next = 0;
+        for _ in 0..runs {
+            let len = 1 + rng.below(4);
+            let mut parents: Vec<LV> = Vec::new();
+            if next > 0 {
+                for _ in 0..1 + rng.below(2) {
+                    parents.push(rng.below(next));
+                }
+            }
+            // Reduce to a proper frontier (drop parents dominated by others).
+            parents.sort_unstable();
+            parents.dedup();
+            let p2: Vec<LV> = parents
+                .iter()
+                .copied()
+                .filter(|&p| !parents.iter().any(|&q| q != p && ancestors(&g, &[q]).contains(&p)))
+                .collect();
+            g.push(&p2, next, next + len);
+            next += len;
+        }
+        g
+    }
+
+    fn random_frontier(g: &Graph, rng: &mut crate::rng::Rng) -> Vec<LV> {
+        let n = g.len();
+        let mut f: Vec<LV> = (0..rng.below(3)).map(|_| rng.below(n)).collect();
+        f.sort_unstable();
+        f.dedup();
+        f.iter().copied().filter(|&p| !f.iter().any(|&q| q != p && ancestors(g, &[q]).contains(&p))).collect()
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(300))]
+        #[test]
+        fn graph_queries_match_brute_force(seed in 0u64..u64::MAX, runs in 1usize..40) {
+            let g = random_graph(seed, runs);
+            let mut rng = crate::rng::Rng::new(seed ^ 0x9e37);
+            for _ in 0..8 {
+                let a = random_frontier(&g, &mut rng);
+                let b = random_frontier(&g, &mut rng);
+                let (aa, bb) = (ancestors(&g, &a), ancestors(&g, &b));
+                let (oa, ob) = g.diff(&a, &b);
+                proptest::prop_assert_eq!(expand(&oa), aa.difference(&bb).copied().collect());
+                proptest::prop_assert_eq!(expand(&ob), bb.difference(&aa).copied().collect());
+                proptest::prop_assert_eq!(g.dominates(&a, &b), bb.is_subset(&aa));
+                for v in 0..g.len() {
+                    proptest::prop_assert_eq!(g.contains(&a, v), aa.contains(&v));
+                }
+                let u = g.union(&a, &b);
+                let uu: std::collections::BTreeSet<LV> = aa.union(&bb).copied().collect();
+                proptest::prop_assert_eq!(ancestors(&g, &u), uu.clone());
+                // find_conflicting: everything outside the common base must be visited.
+                let (base, visited) = g.find_conflicting(&a, &b);
+                let bset = ancestors(&g, &base);
+                proptest::prop_assert!(bset.is_subset(&aa) && bset.is_subset(&bb));
+                let vis = expand(&visited.iter().map(|(r, _)| r.clone()).collect::<Vec<_>>());
+                for v in uu.difference(&bset) {
+                    proptest::prop_assert!(vis.contains(v));
+                }
+            }
+        }
     }
 }

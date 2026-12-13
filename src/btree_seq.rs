@@ -37,7 +37,11 @@ impl Run {
     }
 
     fn can_append(&self, b: &Run) -> bool {
-        self.id + self.len == b.id && b.ol == self.id + self.len - 1 && self.or == b.or && self.state == b.state && self.del == b.del
+        self.id + self.len == b.id
+            && b.ol == self.id + self.len - 1
+            && self.or == b.or
+            && self.state == b.state
+            && self.del == b.del
     }
 }
 
@@ -196,14 +200,6 @@ impl BTreeSeq {
         self.leaves[leaf as usize].runs.iter().position(|r| r.id <= id && id < r.id + r.len).expect("id not in leaf")
     }
 
-    /// Raw position of item `id`.
-    fn raw_pos(&self, id: LV) -> isize {
-        let leaf = self.marker_get(id);
-        let idx = self.find_run(leaf, id);
-        let r = &self.leaves[leaf as usize].runs[idx];
-        self.pos_before(Cur { leaf, idx, off: id - r.id }).raw
-    }
-
     fn find_prep(&self, pos: usize) -> Cur {
         let mut pos = pos as isize;
         let mut node = self.root;
@@ -296,7 +292,12 @@ impl BTreeSeq {
         if parent == NIL {
             let old_counts = self.node_total(after, is_leaf);
             let id = self.nodes.len() as u32;
-            self.nodes.push(Node { parent: NIL, leaf_children: is_leaf, children: vec![after, new_child], counts: vec![old_counts, new_counts] });
+            self.nodes.push(Node {
+                parent: NIL,
+                leaf_children: is_leaf,
+                children: vec![after, new_child],
+                counts: vec![old_counts, new_counts],
+            });
             self.set_parent(after, is_leaf, id);
             self.set_parent(new_child, is_leaf, id);
             self.root = id;
@@ -426,39 +427,67 @@ impl Seq for BTreeSeq {
             let r = &self.leaves[c.leaf as usize].runs[c.idx];
             (r.id + c.off, self.normalize(Cur { off: c.off + 1, ..c }))
         };
-        // origin_right: first item at or after `start` that exists in the prepare version.
+        // origin_right: first item at or after `start` that exists in the prepare
+        // version. The runs skipped on the way (all not-yet-inserted, i.e.
+        // concurrent with this insert) form the region we must integrate into.
         let mut c = start;
+        let mut region: Vec<(LV, LV, usize)> = Vec::new(); // (id_start, id_end, order)
         let or = loop {
             match self.run_at(c) {
                 None => break NONE,
                 Some(r) if r.state != 0 => break r.id + c.off,
-                Some(_) => c = self.normalize(Cur { idx: c.idx + 1, off: 0, ..c }),
+                Some(r) => {
+                    region.push((r.id, r.id + r.len, region.len()));
+                    c = self.normalize(Cur { idx: c.idx + 1, off: 0, ..c });
+                }
             }
         };
 
         // Integrate (YjsMod / FugueMax) among the concurrent items between the origins.
+        //
+        // Every item compared lies strictly between `ol` and `or`, so its origins can
+        // be ordered against ours without touching the tree: an origin-left that was
+        // already scanned is to the right of `ol` (Greater); any other origin-left is
+        // left of `ol` (Less). An origin-right still ahead in the region is left of
+        // `or` (Less); any other is right of it (Greater).
         let mut dest = start;
-        if c != start {
-            let left_pos = if ol == NONE { -1 } else { self.raw_pos(ol) };
-            let right_pos = if or == NONE { self.total.raw } else { self.raw_pos(or) };
+        if !region.is_empty() {
+            let order = region.clone();
+            region.sort_unstable_by_key(|x| x.0);
+            let region_idx = |id: LV| -> Option<usize> {
+                if id == NONE {
+                    return None;
+                }
+                let i = region.partition_point(|x| x.0 <= id);
+                (i > 0 && id < region[i - 1].1).then(|| region[i - 1].2)
+            };
             let mut scanning = false;
             let mut c = start;
-            loop {
+            for (i, &(rid, _, _)) in order.iter().enumerate() {
                 if !scanning {
                     dest = c;
                 }
-                let Some(r) = self.run_at(c) else { break };
-                if r.state != 0 {
-                    break;
-                }
+                let r = *self.run_at(c).unwrap();
+                debug_assert_eq!(r.id, rid);
                 debug_assert_eq!(c.off, 0);
-                let oleft = if r.ol == ol { Ordering::Equal } else { (if r.ol == NONE { -1 } else { self.raw_pos(r.ol) }).cmp(&left_pos) };
+                let oleft = if r.ol == ol {
+                    Ordering::Equal
+                } else if region_idx(r.ol).is_some_and(|k| k < i) {
+                    Ordering::Greater
+                } else {
+                    Ordering::Less
+                };
                 match oleft {
                     Ordering::Less => break,
                     Ordering::Greater => {}
                     Ordering::Equal => {
-                        let oright =
-                            if r.or == or { Ordering::Equal } else { (if r.or == NONE { self.total.raw } else { self.raw_pos(r.or) }).cmp(&right_pos) };
+                        let oright = if r.or == or {
+                            Ordering::Equal
+                        } else if region_idx(r.or).is_some_and(|k| k > i) {
+                            Ordering::Less
+                        } else {
+                            Ordering::Greater
+                        };
                         match oright {
                             Ordering::Equal => {
                                 if before(id, r.id) {
@@ -472,6 +501,9 @@ impl Seq for BTreeSeq {
                     }
                 }
                 c = self.normalize(Cur { idx: c.idx + 1, off: 0, ..c });
+                if i + 1 == order.len() && !scanning {
+                    dest = c;
+                }
             }
         }
 
@@ -536,26 +568,43 @@ impl Seq for BTreeSeq {
         while cur < end {
             let leaf = self.marker_get(cur);
             let mut idx = self.find_run(leaf, cur);
-            let r = self.leaves[leaf as usize].runs[idx];
-            let off = cur - r.id;
-            let k = (end - cur).min(r.len - off);
-            if off > 0 {
-                self.split_run(leaf, idx, off);
+            let mut dprep = 0isize;
+            // Walk consecutive runs in this leaf while their ids continue the range
+            // (common: one typed run fragmented by deletes), bumping counts once.
+            loop {
+                let r = self.leaves[leaf as usize].runs[idx];
+                let off = cur - r.id;
+                let k = (end - cur).min(r.len - off);
+                if off > 0 {
+                    self.split_run(leaf, idx, off);
+                    idx += 1;
+                }
+                if k < self.leaves[leaf as usize].runs[idx].len {
+                    self.split_run(leaf, idx, k);
+                }
+                let rr = &mut self.leaves[leaf as usize].runs[idx];
+                let before = rr.counts().prep;
+                let s = rr.state as i32 + delta;
+                debug_assert!(s >= 0);
+                rr.state = s as u32;
+                dprep += rr.counts().prep - before;
+                cur += k;
+                let runs = &self.leaves[leaf as usize].runs;
+                if cur >= end || idx + 1 >= runs.len() || runs[idx + 1].id != cur {
+                    break;
+                }
                 idx += 1;
             }
-            if k < self.leaves[leaf as usize].runs[idx].len {
-                self.split_run(leaf, idx, k);
-            }
-            let rr = &mut self.leaves[leaf as usize].runs[idx];
-            let before = rr.counts().prep;
-            let s = rr.state as i32 + delta;
-            debug_assert!(s >= 0);
-            rr.state = s as u32;
-            let after = rr.counts().prep;
-            self.bump(leaf, Counts { raw: 0, prep: after - before, eff: 0 });
-            self.try_merge(leaf, idx);
+            self.bump(leaf, Counts { raw: 0, prep: dprep, eff: 0 });
+            self.leaves[leaf as usize].runs.dedup_by(|later, earlier| {
+                if earlier.can_append(later) {
+                    earlier.len += later.len;
+                    true
+                } else {
+                    false
+                }
+            });
             self.maybe_split_leaf(leaf);
-            cur += k;
         }
     }
 

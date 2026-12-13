@@ -6,7 +6,8 @@ use mergewalk::walker::WalkOpts;
 use mergewalk::{Branch, reference};
 use std::path::PathBuf;
 
-pub const TRACES: &[&str] = &["automerge-paper", "rustcode", "sveltecomponent", "seph-blog1", "friendsforever", "clownschool"];
+pub const TRACES: &[&str] =
+    &["automerge-paper", "rustcode", "sveltecomponent", "seph-blog1", "friendsforever", "clownschool"];
 
 fn load(name: &str) -> Option<TraceData> {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("traces/raw").join(format!("{name}.json.gz"));
@@ -27,7 +28,10 @@ fn traces_replay_to_recorded_text() {
             assert_eq!(reference::linear_replay(&oplog), t.end_content, "{name} linear");
         }
         for fast_path in [true, false] {
-            let (b, stats) = Branch::checkout_with::<mergewalk::btree_seq::BTreeSeq>(&oplog, WalkOpts { fast_path, ..Default::default() });
+            let (b, stats) = Branch::checkout_with::<mergewalk::btree_seq::BTreeSeq>(
+                &oplog,
+                WalkOpts { fast_path, ..Default::default() },
+            );
             assert_eq!(b.text.to_string(), t.end_content, "{name} fast_path={fast_path}");
             eprintln!("{name}: fast_path={fast_path} {stats:?}");
         }
@@ -49,7 +53,9 @@ fn traces_file_format_roundtrip() {
     for name in TRACES {
         let Some(t) = load(name) else { continue };
         let oplog = t.to_oplog();
-        for (text, compress) in [(None, false), (Some(t.end_content.as_str()), false), (Some(t.end_content.as_str()), true)] {
+        for (text, compress) in
+            [(None, false), (Some(t.end_content.as_str()), false), (Some(t.end_content.as_str()), true)]
+        {
             let bytes = mergewalk::encoding::encode(&oplog, text, compress);
             let (o2, t2) = mergewalk::encoding::decode(&bytes).unwrap();
             assert_eq!(o2, oplog, "{name}");

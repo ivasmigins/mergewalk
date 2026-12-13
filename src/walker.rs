@@ -140,7 +140,8 @@ fn order_steps(graph: &crate::causalgraph::Graph, steps: &mut [Step]) {
             indeg[i] += 1;
             continue;
         }
-        let mut preds: smallvec::SmallVec<[usize; 2]> = graph.parents_of(s.lv.start).iter().filter_map(|&p| find(p)).collect();
+        let mut preds: smallvec::SmallVec<[usize; 2]> =
+            graph.parents_of(s.lv.start).iter().filter_map(|&p| find(p)).collect();
         preds.sort_unstable();
         preds.dedup();
         for p in preds {
@@ -200,7 +201,13 @@ struct Step {
 }
 
 /// Merge `target` into a document whose current text is `text` at `version`.
-pub fn merge<S: Seq>(oplog: &OpLog, text: &mut Rope, version: &mut Frontier, target: &[LV], opts: WalkOpts) -> WalkStats {
+pub fn merge<S: Seq>(
+    oplog: &OpLog,
+    text: &mut Rope,
+    version: &mut Frontier,
+    target: &[LV],
+    opts: WalkOpts,
+) -> WalkStats {
     let mut stats = WalkStats::default();
     let graph = &oplog.graph;
     if graph.dominates(version, target) {

@@ -146,7 +146,8 @@ pub mod am {
         let mut base = AutoCommit::new().with_actor(ActorId::from(vec![0xffu8]));
         base.put_object(ROOT, "text", ObjType::Text).unwrap();
         base.commit();
-        let mut docs: Vec<AutoCommit> = (0..t.num_agents).map(|i| base.fork().with_actor(ActorId::from(vec![i as u8 + 1]))).collect();
+        let mut docs: Vec<AutoCommit> =
+            (0..t.num_agents).map(|i| base.fork().with_actor(ActorId::from(vec![i as u8 + 1]))).collect();
         let obj = text_obj(&base);
         let mut changes: Vec<Option<Change>> = vec![None; t.txns.len()];
         let mut tracker = AncestorTracker::new(t.num_agents, t.txns.len());

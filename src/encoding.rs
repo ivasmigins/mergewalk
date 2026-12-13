@@ -239,7 +239,8 @@ pub fn decode(bytes: &[u8]) -> Result<(OpLog, Option<String>), String> {
         if len == 0 {
             return Err("empty run".into());
         }
-        let pos = predicted_pos(prev).checked_add(unzigzag(r.varint()?)).filter(|&p| p >= 0).ok_or("bad position")? as usize;
+        let pos =
+            predicted_pos(prev).checked_add(unzigzag(r.varint()?)).filter(|&p| p >= 0).ok_or("bad position")? as usize;
         let parents: Frontier = match pmode {
             0 if cur > 0 => smallvec::smallvec![cur - 1],
             1 => Frontier::new(),

@@ -123,7 +123,12 @@ impl OpLog {
                     last.len += len;
                     return;
                 }
-                OpKind::Del if len == 1 && (!last.fwd || last.len == 1) && last.pos >= last.len && last.pos - last.len == pos => {
+                OpKind::Del
+                    if len == 1
+                        && (!last.fwd || last.len == 1)
+                        && last.pos >= last.len
+                        && last.pos - last.len == pos =>
+                {
                     last.fwd = false;
                     last.len += 1;
                     return;
@@ -174,7 +179,16 @@ impl OpLog {
     /// Append a pre-built run of events (used by decoding and sync). The run
     /// must be new to this oplog. `op.fwd` / `op.len` are taken as given.
     #[allow(clippy::too_many_arguments)]
-    pub fn push_raw(&mut self, agent: u32, parents: &[LV], kind: OpKind, pos: usize, fwd: bool, len: usize, content: &str) -> Range<LV> {
+    pub fn push_raw(
+        &mut self,
+        agent: u32,
+        parents: &[LV],
+        kind: OpKind,
+        pos: usize,
+        fwd: bool,
+        len: usize,
+        content: &str,
+    ) -> Range<LV> {
         let r = self.push_events(agent, parents, len);
         match (kind, fwd) {
             (OpKind::Ins, _) => self.push_op(r.start, len, kind, pos, content),
@@ -266,7 +280,12 @@ impl OpLog {
     pub fn heap_size(&self) -> usize {
         use std::mem::size_of;
         let g: usize = self.graph.entries.capacity() * size_of::<crate::causalgraph::GraphEntry>()
-            + self.graph.entries.iter().map(|e| if e.parents.spilled() { e.parents.capacity() * 8 } else { 0 }).sum::<usize>();
+            + self
+                .graph
+                .entries
+                .iter()
+                .map(|e| if e.parents.spilled() { e.parents.capacity() * 8 } else { 0 })
+                .sum::<usize>();
         let a: usize = self.agents.spans.capacity() * size_of::<crate::causalgraph::AgentSpan>()
             + self.agents.agents.iter().map(|a| a.name.capacity() + a.runs.capacity() * 24).sum::<usize>();
         g + a + self.ops.capacity() * size_of::<OpRun>() + self.content.capacity()
@@ -297,5 +316,58 @@ mod tests {
         let s: Vec<_> = o.ops_in(1..4).collect();
         assert_eq!(s[0].content, "ell");
         assert_eq!(s[0].pos, 1);
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(300))]
+        /// Random local editing with typing/backspace bias: RLE ops must replay to
+        /// the same text as a plain Vec<char>, and slicing any LV range must agree
+        /// with per-event expansion.
+        #[test]
+        fn rle_ops_replay_and_slice(seed in 0u64..u64::MAX, n in 1usize..300) {
+            let mut rng = crate::rng::Rng::new(seed);
+            let mut o = OpLog::new();
+            let a = o.get_or_create_agent("a");
+            let mut doc: Vec<char> = Vec::new();
+            let mut cursor = 0usize;
+            let alphabet = ['a', 'b', 'é', '😀', ' '];
+            for _ in 0..n {
+                if rng.chance(0.2) { cursor = rng.below(doc.len() + 1); }
+                cursor = cursor.min(doc.len());
+                if doc.is_empty() || rng.chance(0.65) {
+                    let len = 1 + rng.below(3);
+                    let s: String = (0..len).map(|_| alphabet[rng.below(alphabet.len())]).collect();
+                    o.add_insert(a, cursor, &s);
+                    for (k, c) in s.chars().enumerate() { doc.insert(cursor + k, c); }
+                    cursor += len;
+                } else if rng.chance(0.5) && cursor > 0 {
+                    o.add_delete(a, cursor - 1, 1); // backspace
+                    doc.remove(cursor - 1);
+                    cursor -= 1;
+                } else {
+                    let p = cursor.min(doc.len() - 1);
+                    let len = (1 + rng.below(3)).min(doc.len() - p);
+                    o.add_delete(a, p, len);
+                    doc.drain(p..p + len);
+                }
+            }
+            let expect: String = doc.iter().collect();
+            proptest::prop_assert_eq!(crate::reference::linear_replay(&o), expect);
+            proptest::prop_assert!(o.ops.len() <= n);
+            // Per-event expansion vs slicing an arbitrary range.
+            let total = o.len();
+            let s = rng.below(total);
+            let e = s + 1 + rng.below(total - s);
+            let sliced: usize = o.ops_in(s..e).map(|op| op.len).sum();
+            proptest::prop_assert_eq!(sliced, e - s);
+            let mut ins_chars = String::new();
+            for v in s..e {
+                for op in o.ops_in(v..v + 1) {
+                    if op.kind == OpKind::Ins { ins_chars.push_str(op.content); }
+                }
+            }
+            let joined: String = o.ops_in(s..e).filter(|op| op.kind == OpKind::Ins).map(|op| op.content.to_string()).collect();
+            proptest::prop_assert_eq!(joined, ins_chars);
+        }
     }
 }

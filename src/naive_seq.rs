@@ -99,7 +99,9 @@ impl NaiveSeq {
 
 impl Seq for NaiveSeq {
     fn with_placeholder(len: usize) -> Self {
-        NaiveSeq { items: (0..len).map(|i| NItem { id: PH_BASE + i, ol: NONE, or: NONE, state: 1, del: false }).collect() }
+        NaiveSeq {
+            items: (0..len).map(|i| NItem { id: PH_BASE + i, ol: NONE, or: NONE, state: 1, del: false }).collect(),
+        }
     }
 
     fn insert(&mut self, id: LV, len: usize, pos: usize, before: &dyn Fn(LV, LV) -> bool) -> usize {

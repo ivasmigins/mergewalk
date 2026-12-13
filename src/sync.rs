@@ -78,7 +78,10 @@ pub fn decode_runs(r: &mut Reader) -> Result<Vec<RemoteRun>, String> {
         let pos = r.usize()?;
         let len = r.usize()?;
         let content = r.str()?.to_string();
-        if len == 0 || (kind == OpKind::Ins && content.chars().count() != len) || (kind == OpKind::Del && flags & 2 == 0 && pos + 1 < len) {
+        if len == 0
+            || (kind == OpKind::Ins && content.chars().count() != len)
+            || (kind == OpKind::Del && flags & 2 == 0 && pos + 1 < len)
+        {
             return Err("malformed run".into());
         }
         out.push(RemoteRun { agent, seq, parents, kind, pos, fwd: flags & 2 != 0, len, content });
@@ -157,9 +160,17 @@ impl Partition {
         let (a, b) = t.split_once('-').ok_or("expected START-END")?;
         let groups = g
             .split('|')
-            .map(|grp| grp.split(',').map(|x| x.trim().parse::<usize>().map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>())
+            .map(|grp| {
+                grp.split(',')
+                    .map(|x| x.trim().parse::<usize>().map_err(|e| e.to_string()))
+                    .collect::<Result<Vec<_>, _>>()
+            })
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Partition { start_ms: a.parse().map_err(|_| "bad start")?, end_ms: b.parse().map_err(|_| "bad end")?, groups })
+        Ok(Partition {
+            start_ms: a.parse().map_err(|_| "bad start")?,
+            end_ms: b.parse().map_err(|_| "bad end")?,
+            groups,
+        })
     }
 }
 
@@ -256,7 +267,8 @@ impl Ctx {
     fn send(&self, s: &mut TcpStream, payload: &[u8]) -> Result<(), String> {
         let (drop, delay) = {
             let mut rng = self.rng.lock().unwrap();
-            let d = if self.faults.max_delay_ms > 0 { rng.below(self.faults.max_delay_ms as usize + 1) as u64 } else { 0 };
+            let d =
+                if self.faults.max_delay_ms > 0 { rng.below(self.faults.max_delay_ms as usize + 1) as u64 } else { 0 };
             (rng.chance(self.faults.drop_prob), d)
         };
         if delay > 0 {
@@ -348,7 +360,14 @@ impl Node {
         let doc = Arc::new(Mutex::new(Doc::new(&format!("node{:02}", cfg.id))));
         let stats = Arc::new(NodeStats::default());
         let stop = Arc::new(AtomicBool::new(false));
-        let ctx = Arc::new(Ctx { id: cfg.id, doc: doc.clone(), stats: stats.clone(), faults: cfg.faults.clone(), epoch, rng: Mutex::new(Rng::new(cfg.seed)) });
+        let ctx = Arc::new(Ctx {
+            id: cfg.id,
+            doc: doc.clone(),
+            stats: stats.clone(),
+            faults: cfg.faults.clone(),
+            epoch,
+            rng: Mutex::new(Rng::new(cfg.seed)),
+        });
         let mut threads = Vec::new();
 
         // Acceptor.
