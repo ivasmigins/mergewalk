@@ -92,9 +92,38 @@ fn root() -> PathBuf {
 pub const SYNTH: &[(&str, usize, usize, f64, u64)] =
     &[("synth-2a", 2, 100_000, 0.05, 1), ("synth-8a", 8, 100_000, 0.02, 2), ("synth-16a-rare", 16, 100_000, 0.005, 3)];
 
+fn synth_path(name: &str) -> PathBuf {
+    root().join("traces/synth").join(format!("{name}.json.gz"))
+}
+
+/// Write a trace in the editing-traces concurrent JSON format.
+fn save_trace(t: &TraceData, path: &Path) {
+    let txns: Vec<Value> = t
+        .txns
+        .iter()
+        .map(|x| {
+            let patches: Vec<Value> = x.patches.iter().map(|p| json!([p.pos, p.del, p.ins])).collect();
+            json!({"parents": x.parents, "agent": x.agent, "patches": patches})
+        })
+        .collect();
+    let v = json!({"kind": "concurrent", "endContent": t.end_content, "numAgents": t.num_agents, "txns": txns});
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let f = std::fs::File::create(path).unwrap();
+    let mut gz = flate2::write::GzEncoder::new(f, flate2::Compression::default());
+    use std::io::Write;
+    gz.write_all(v.to_string().as_bytes()).unwrap();
+    gz.finish().unwrap();
+}
+
 fn load_trace(name: &str) -> TraceData {
-    if let Some(&(n, a, e, p, s)) = SYNTH.iter().find(|x| x.0 == name) {
-        return synth::generate(n, a, e, p, s);
+    if SYNTH.iter().any(|x| x.0 == name) {
+        let p = synth_path(name);
+        if !p.exists() {
+            let &(n, a, e, pr, s) = SYNTH.iter().find(|x| x.0 == name).unwrap();
+            let t = synth::generate(n, a, e, pr, s);
+            save_trace(&t, &p);
+        }
+        return TraceData::load(&p).unwrap();
     }
     TraceData::load(&root().join("traces/raw").join(format!("{name}.json.gz"))).unwrap()
 }
@@ -253,6 +282,13 @@ fn main() {
     match a.get(1).copied() {
         Some("prepare") => println!("{}", prepare(a[2], a[3], Path::new(a[4]))),
         Some("measure") => println!("{}", measure(a[2], a[3], Path::new(a[4]))),
+        Some("gen-synth") => {
+            for &(n, ..) in SYNTH {
+                let t = Instant::now();
+                let tr = load_trace(n);
+                eprintln!("{n}: {} events, {} txns, {:.1}s", tr.num_events(), tr.txns.len(), t.elapsed().as_secs_f64());
+            }
+        }
         Some("all") => {
             let traces: Vec<String> = match flag(&a, "--traces") {
                 Some(s) => s.split(',').map(String::from).collect(),

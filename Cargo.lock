@@ -513,6 +513,7 @@ version = "0.1.0"
 dependencies = [
  "automerge",
  "diamond-types",
+ "flate2",
  "libc",
  "mergewalk",
  "serde_json",

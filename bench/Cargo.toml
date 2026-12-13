@@ -11,3 +11,4 @@ yrs = "=0.28.2"
 diamond-types = { git = "https://github.com/josephg/diamond-types", rev = "89ae3a0ab8d941a2885e6ec89d094bc9ce9d2922" }
 serde_json = "1"
 libc = "0.2"
+flate2 = "1"

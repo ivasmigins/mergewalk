@@ -6,3 +6,5 @@ __pycache__/
 .DS_Store
 /traces/raw/*.json.gz
 results/tmp/
+/traces/synth/
+/traces/raw/*.md
